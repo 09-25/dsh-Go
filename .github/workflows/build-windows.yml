@@ -1,0 +1,31 @@
+name: Desktop Windows
+on:
+  push:
+    branches: ['ohos/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.7'
+          channel: stable
+          cache: true
+      - name: Build Windows portable bundle
+        shell: pwsh
+        run: |
+          ./tooling/build-desktop.ps1 -NoInstaller -Out dist
+      - name: Upload Windows bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-windows-x64
+          path: dist/dsh-go-windows-x64-*.zip
+          if-no-files-found: error
+          retention-days: 7
