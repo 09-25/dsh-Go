@@ -136,6 +136,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   final _focus = FocusNode();
   StreamSubscription<String>? _toasts;
   String? _dismissedSlash;
+  final _slashDraft = ValueNotifier<TextEditingValue?>(null);
   double? _keyboardInset;
 
   /// Draft ownership token retired on conversation switch or dispose.
@@ -305,6 +306,8 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     // The page is gone, and its dictation with it.
     final flag = _voiceFlag;
     scheduleMicrotask(() => flag.set(false));
+    _input.removeListener(_onInput);
+    _slashDraft.dispose();
     _input.dispose();
     _focus.dispose();
     _edges.dispose();
@@ -326,13 +329,23 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
   void _reportVoice() => _voiceFlag.set(_voice.active);
 
   void _onInput() {
-    if (_dismissedSlash != null && _dismissedSlash != _input.text) _dismissedSlash = null;
-    if (_sendToolbar != null && _sendToolbar!.text != _input.text) _sendToolbar = null;
-    _saveDraft();
-    setState(() {});
+    final value = _input.value;
+    final text = value.text;
+    final slash = text.trimLeft().startsWith('/');
+    if (_dismissedSlash != null && _dismissedSlash != text) _dismissedSlash = null;
+    if (_sendToolbar != null && _sendToolbar!.text != text) {
+      setState(() => _sendToolbar = null);
+    }
+    _slashDraft.value = slash ? value : null;
+    final composing = value.composing;
+    if (!composing.isValid || composing.isCollapsed) _saveDraft();
   }
 
-  void _dismissPalette() => setState(() => _dismissedSlash = _input.text);
+  void _dismissPalette() {
+    if (_dismissedSlash == _input.text) return;
+    _dismissedSlash = _input.text;
+    _slashDraft.value = null;
+  }
 
   // ---------------------------------------------------------------------------
   // 草稿
@@ -486,6 +499,7 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
       }
     }
     _input.clear();
+    if (ref.read(settingsProvider).hideKeyboardAfterSend) _focus.unfocus();
     if (question != null) {
       Feel.cue(Cue.send);
       await _controller.answer(question, [QuestionAnswer(question.questions.single.id, custom: sendText)]);
@@ -1082,7 +1096,6 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
     final hasPluginMentions = hasBridge && ref.watch(nativeComposerMentionsProvider(view.backendId)).isNotEmpty;
     if (hasBridge) ref.watch(nativeSlashCommandsProvider(view.backendId));
     final commands = _commandsOf(view);
-    final palette = _fullscreenDraft || !connected ? null : _palette(commands);
     final activity = _activityOf(view);
     final fraction = view.contextFraction;
     final quote = ref.watch(composerQuoteProvider.select((quotes) => quotes[_draftKey]));
@@ -1187,10 +1200,10 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
               backend: view.backendId,
             ),
             palette: ListenableBuilder(
-              listenable: _mentions,
+              listenable: Listenable.merge([_slashDraft, _mentions]),
               builder: (context, _) {
                 final mention = connected && !_fullscreenDraft && hasPluginMentions && _mentions.isOpen;
-                final activePalette = mention ? null : palette;
+                final activePalette = mention || _fullscreenDraft || !connected ? null : _palette(commands);
                 return PopScope<Object?>(
                   canPop: !_fullscreenDraft && !mention && activePalette == null && !toolbarOpen,
                   onPopInvokedWithResult: (didPop, _) {

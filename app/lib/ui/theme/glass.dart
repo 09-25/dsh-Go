@@ -3,7 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-import '../../desktop/platform.dart';
 import '../../feel/feel.dart';
 import '../common/pressable.dart';
 import '../common/ui_trace.dart';
@@ -187,29 +186,41 @@ class GlassSurface extends StatelessWidget {
       );
     }
 
-    content = CustomPaint(
-      foregroundPainter: finish.edge,
-      child: DecoratedBox(
-        decoration: ShapeDecoration(shape: shape, color: finish.fill),
-        child: content,
-      ),
+    // The glass (backdrop blur + fill) is a sibling behind the content rather
+    // than an ancestor: a child that repaints (typing, Pinyin composing,
+    // cursor blink, scroll) then no longer re-runs the backdrop blur every
+    // frame. The clip and the edge still wrap the whole surface, so the
+    // visual result is unchanged.
+    Widget glass = DecoratedBox(
+      decoration: ShapeDecoration(shape: shape, color: finish.fill),
+      child: const SizedBox.expand(),
     );
 
     if (config != null) {
       final sampling = settled != 0;
-      content = grouped
-          ? BackdropFilter.grouped(filterConfig: config, enabled: sampling, child: content)
-          : BackdropFilter(filterConfig: config, enabled: sampling, child: content);
-      content = _clip(content, shape);
+      glass = grouped
+          ? BackdropFilter.grouped(filterConfig: config, enabled: sampling, child: glass)
+          : BackdropFilter(filterConfig: config, enabled: sampling, child: glass);
     }
 
+    Widget shell = Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        Positioned.fill(child: glass),
+        content,
+      ],
+    );
+    shell = CustomPaint(foregroundPainter: finish.edge, child: shell);
+    if (config != null) shell = _clip(shell, shape);
+
     if (finish.shadow case final painter?) {
-      content = CustomPaint(painter: painter, child: content);
+      shell = CustomPaint(painter: painter, child: shell);
     }
     if (tappable && !useBlur) {
-      content = Pressable(behavior: HitTestBehavior.translucent, child: content);
+      shell = Pressable(behavior: HitTestBehavior.translucent, child: shell);
     }
-    return content;
+    return shell;
   }
 
   Widget _clip(Widget child, ShapeBorder shape) {
@@ -227,7 +238,7 @@ class GlassSurface extends StatelessWidget {
   /// keeping frosted glass crisp while cutting wide-kernel GPU bandwidth.
   static const double desktopSkiaMaxBlurSigma = 10.0;
 
-  static bool get _useDesktopSkiaFilter => isDesktop && !ui.ImageFilter.isShaderFilterSupported;
+  static bool get _useDesktopSkiaFilter => !ui.ImageFilter.isShaderFilterSupported;
 
   static final _filters = <(double, double, bool), ImageFilterConfig>{};
 
@@ -423,8 +434,11 @@ class _GlassShadowPainter extends CustomPainter {
     for (final s in shadows) {
       extent = math.max(extent, s.blurRadius * 2 + s.spreadRadius.abs() + s.offset.distance);
     }
-    final desktopSkia = GlassSurface._useDesktopSkiaFilter;
-    final outside = desktopSkia
+    // Skia (mobile OHOS/Android as well as desktop) rasterizes a masked path
+    // blur on the CPU; an RRect lets its GPU analytical nine-patch shadow
+    // shader handle the same blur. The shape is visually indistinguishable.
+    final skiaRRect = !ui.ImageFilter.isShaderFilterSupported;
+    final outside = skiaRRect
         ? _cachedShadowClipPath(shape, rect, extent, textDirection)
         : (Path()
             ..fillType = PathFillType.evenOdd
@@ -435,7 +449,7 @@ class _GlassShadowPainter extends CustomPainter {
     for (final s in shadows) {
       final shadowRect = rect.shift(s.offset).inflate(s.spreadRadius);
       final paint = s.toPaint();
-      final rrect = desktopSkia ? _shadowRRectFor(shape, shadowRect, textDirection) : null;
+      final rrect = skiaRRect ? _shadowRRectFor(shape, shadowRect, textDirection) : null;
       if (rrect != null) {
         canvas.drawRRect(rrect, paint);
       } else {
@@ -567,8 +581,12 @@ class _SlidingGlassState extends State<SlidingGlass> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _settled,
-    builder: (context, child) =>
-        GlassSurface(tier: widget.tier, borderRadius: widget.borderRadius, settled: _settled.value, child: child),
+    builder: (context, child) => GlassSurface(
+      tier: widget.tier,
+      borderRadius: widget.borderRadius,
+      settled: _settled.value,
+      child: RepaintBoundary(child: child),
+    ),
     child: widget.child,
   );
 }

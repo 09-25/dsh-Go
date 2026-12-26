@@ -881,6 +881,7 @@ class SSHTransport {
   Future<void> _processPackets() async {
     printDebug?.call('SSHTransport._processPackets');
 
+    var yieldedBytes = 0;
     while (_buffer.isNotEmpty && !isClosed) {
       final payload = _consumePacket();
       if (payload == null) {
@@ -897,6 +898,13 @@ class SSHTransport {
 
       final message = _remoteCompression?.process(payload) ?? payload;
       await _handleMessage(message);
+
+      yieldedBytes += payload.length;
+      if (yieldedBytes >= 64 * 1024) {
+        yieldedBytes = 0;
+        await Future<void>.delayed(Duration.zero);
+        if (isClosed) break;
+      }
 
       if (_resetRemotePacketSN) {
         _resetRemotePacketSN = false;

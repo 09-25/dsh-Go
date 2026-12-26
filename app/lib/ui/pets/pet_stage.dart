@@ -11,6 +11,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -31,6 +32,7 @@ import '../../pets/pet_state.dart';
 import '../../state/chat_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
+import '../../state/typing_focus.dart';
 import '../../state/ui_mode_state.dart';
 import '../chat/run_info.dart';
 import '../chat/widgets/approval_card.dart';
@@ -1073,10 +1075,11 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     // Resume before the first visible fade-in frame; a reversed fade keeps running.
     if (shown) _bodyFullyHidden = false;
     final pauseSprite = !visible && (_bodyFullyHidden || fadeDuration == Duration.zero);
-    // On desktop Skia, stride high-rate ambient idle/sleeping loops to preserve exact
-    // real-time cycle duration without presenting 20 full-window frames per second.
+    // On Skia (desktop and HarmonyOS), stride high-rate ambient idle/sleeping loops
+    // to preserve exact real-time cycle duration without presenting 20 full-window frames/s.
+    final skiaBackend = isDesktop || !ui.ImageFilter.isShaderFilterSupported;
     final ambientIdle =
-        isDesktop &&
+        skiaBackend &&
         !_dragging &&
         !_walking &&
         _reaction == null &&
@@ -1085,8 +1088,8 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
     final spriteMinFrameMs = !ambientIdle
         ? 0
         : pet.state == PetStateName.sleeping
-        ? 200
-        : 120;
+        ? (isDesktop ? 200 : 250)
+        : (isDesktop ? 120 : 160);
 
     final body = CompositedTransformFollower(
       link: spot.link,
@@ -1126,20 +1129,23 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
                   child: SizedBox.fromSize(
                     key: const ValueKey('pet-body'),
                     size: canvas,
-                    child: PetSprite(
-                      pack: pack,
-                      anim: anim,
-                      scale: s,
-                      flip: flip,
-                      paused: pauseSprite,
-                      minFrameMs: spriteMinFrameMs,
-                      onShown: () {
-                        if (_ready) return;
-                        // Shown during a frame: ready right after it.
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (mounted && !_ready) setState(() => _ready = true);
-                        });
-                      },
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: TypingFocus.active,
+                      builder: (context, typingPaused, _) => PetSprite(
+                        pack: pack,
+                        anim: anim,
+                        scale: s,
+                        flip: flip,
+                        paused: pauseSprite || typingPaused,
+                        minFrameMs: spriteMinFrameMs,
+                        onShown: () {
+                          if (_ready) return;
+                          // Shown during a frame: ready right after it.
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted && !_ready) setState(() => _ready = true);
+                          });
+                        },
+                      ),
                     ),
                   ),
                 ),

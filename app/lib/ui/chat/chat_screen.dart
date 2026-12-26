@@ -404,6 +404,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
 
   void _saveDraft() => _draftStore.save(_draftKey, _input.text, _drafts);
 
+  void _saveDraftFromInput() {
+    final composing = _input.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
+    _saveDraft();
+  }
+
   /// Attachments first: setting the text saves both.
   void _showDraft(ChatDraft? draft) {
     _drafts = draft?.attachments ?? const [];
@@ -451,7 +457,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     ref.read(owedSetupsProvider.notifier);
     _input.addListener(_updateSlashDraft);
     _showDraft(ref.read(draftStoreProvider).drafts[_draftKey]);
-    _input.addListener(_saveDraft);
+    _input.addListener(_saveDraftFromInput);
     ref.listenManual(currentSessionProvider, (previous, next) {
       // Another conversation: nothing of this one is read aloud any more.
       ref.read(readAloudProvider.notifier).stop();
@@ -613,7 +619,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     _composerToastWait?.cancel();
     _input.removeListener(_updateSlashDraft);
     _slashDraft.dispose();
-    _input.removeListener(_saveDraft);
+    _input.removeListener(_saveDraftFromInput);
     _mentions.dispose();
     _voice.removeListener(_reportVoice);
     _voice.dispose();
@@ -902,6 +908,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     // A new message: the reply being read aloud is old news.
     ref.read(readAloudProvider.notifier).stop();
     _input.clear();
+    if (ref.read(settingsProvider).hideKeyboardAfterSend) _focus.unfocus();
     // An already empty field does not notify, and the saved draft still holds the attachments.
     _saveDraft();
     ref.read(composerQuoteProvider.notifier).clear(sessionId);

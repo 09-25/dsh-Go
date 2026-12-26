@@ -201,8 +201,22 @@ class MentionTextController extends TextEditingController {
     final text = this.text;
     final composing = withComposing && value.isComposingRangeValid ? value.composing : TextRange.empty;
     final muted = _provisional.isValid && _provisional.end <= text.length ? _provisional : TextRange.empty;
-    if (_tokens.isEmpty && !composing.isValid && !muted.isValid) {
-      return TextSpan(style: style, text: text);
+    if (_tokens.isEmpty && !muted.isValid) {
+      if (!composing.isValid) return TextSpan(style: style, text: text);
+      final start = composing.start.clamp(0, text.length);
+      final end = composing.end.clamp(start, text.length);
+      return TextSpan(
+        style: style,
+        children: [
+          if (start > 0) TextSpan(text: text.substring(0, start)),
+          if (end > start)
+            TextSpan(
+              text: text.substring(start, end),
+              style: const TextStyle(decoration: TextDecoration.underline),
+            ),
+          if (end < text.length) TextSpan(text: text.substring(end)),
+        ],
+      );
     }
 
     final mutedStyle = MentionChip.provisionalStyle(context, style);

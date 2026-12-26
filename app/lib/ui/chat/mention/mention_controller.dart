@@ -162,6 +162,8 @@ class MentionPickerController extends ChangeNotifier {
   }
 
   void _onInput() {
+    final composing = input.value.composing;
+    if (!isOpen && composing.isValid && !composing.isCollapsed) return;
     final selection = input.selection;
     final next = selection.isValid && selection.isCollapsed
         ? activeMentionQuery(input.text, selection.baseOffset, tokens: input.tokens)

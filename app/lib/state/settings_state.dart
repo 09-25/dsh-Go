@@ -10,6 +10,7 @@ import '../performance/performance_state.dart';
 import '../secrets/secure_storage.dart';
 import 'provider_keys.dart';
 import 'read_list_epoch.dart';
+import 'typing_focus.dart';
 
 /// User settings: the DeepSeek API key (and custom-provider keys, see
 /// [ProviderKeyVault]) live in the Android Keystore-backed secure storage;
@@ -26,6 +27,8 @@ class AppSettings {
     this.webPhoneLayout = true,
     this.chatSuggestions = true,
     this.hardwareEnterSends = false,
+    this.typingFocusOptimization = true,
+    this.hideKeyboardAfterSend = false,
     this.chatTextScale = 1.0,
     this.foldCompletedTurns = true,
     this.visualReplies = true,
@@ -66,6 +69,12 @@ class AppSettings {
 
   /// Hardware Enter sends; Shift+Enter and the software keyboard still insert newlines.
   final bool hardwareEnterSends;
+
+  /// Pause ambient pet animation and defer draft persistence while composing/typing.
+  final bool typingFocusOptimization;
+
+  /// Dismiss the soft keyboard automatically after sending a message.
+  final bool hideKeyboardAfterSend;
 
   /// Applied after system scaling to chat content only, not the header or composer.
   final double chatTextScale;
@@ -121,6 +130,8 @@ class AppSettings {
     bool? webPhoneLayout,
     bool? chatSuggestions,
     bool? hardwareEnterSends,
+    bool? typingFocusOptimization,
+    bool? hideKeyboardAfterSend,
     double? chatTextScale,
     bool? foldCompletedTurns,
     bool? visualReplies,
@@ -142,6 +153,8 @@ class AppSettings {
     webPhoneLayout: webPhoneLayout ?? this.webPhoneLayout,
     chatSuggestions: chatSuggestions ?? this.chatSuggestions,
     hardwareEnterSends: hardwareEnterSends ?? this.hardwareEnterSends,
+    typingFocusOptimization: typingFocusOptimization ?? this.typingFocusOptimization,
+    hideKeyboardAfterSend: hideKeyboardAfterSend ?? this.hideKeyboardAfterSend,
     chatTextScale: chatTextScale ?? this.chatTextScale,
     foldCompletedTurns: foldCompletedTurns ?? this.foldCompletedTurns,
     visualReplies: visualReplies ?? this.visualReplies,
@@ -176,6 +189,8 @@ class SettingsController extends Notifier<AppSettings> {
   static const _webPhoneLayoutKey = 'web_phone_layout';
   static const _chatSuggestionsKey = 'chat_suggestions';
   static const _hardwareEnterKey = 'hardware_enter_sends';
+  static const _typingFocusKey = 'typing_focus_optimization';
+  static const _hideKeyboardAfterSendKey = 'hide_keyboard_after_send';
   static const _chatTextScaleKey = 'chat_text_scale';
   static const _foldTurnsKey = 'fold_completed_turns';
   static const _visualRepliesKey = 'visual_replies';
@@ -268,6 +283,8 @@ class SettingsController extends Notifier<AppSettings> {
       chatSuggestions: prefs?.getBool(_chatSuggestionsKey) ?? true,
       // A computer's keyboard: Enter sends, Shift+Enter breaks the line.
       hardwareEnterSends: prefs?.getBool(_hardwareEnterKey) ?? isDesktop,
+      typingFocusOptimization: prefs?.getBool(_typingFocusKey) ?? true,
+      hideKeyboardAfterSend: prefs?.getBool(_hideKeyboardAfterSendKey) ?? false,
       chatTextScale: scale is double && ChatTextSize.isValidScale(scale) ? scale : 1.0,
       foldCompletedTurns: prefs?.getBool(_foldTurnsKey) ?? true,
       visualReplies: prefs?.getBool(_visualRepliesKey) ?? true,
@@ -279,6 +296,7 @@ class SettingsController extends Notifier<AppSettings> {
       companionTyped: creds.typed,
       loaded: true,
     );
+    TypingFocus.setEnabled(state.typingFocusOptimization);
   }
 
   /// Takes the keys in again once the saved credentials were cleared
@@ -444,6 +462,23 @@ class SettingsController extends Notifier<AppSettings> {
     state = state.copyWith(hardwareEnterSends: value);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_hardwareEnterKey, value);
+  }
+
+  Future<void> setTypingFocusOptimization(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return;
+    TypingFocus.setEnabled(value);
+    state = state.copyWith(typingFocusOptimization: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_typingFocusKey, value);
+  }
+
+  Future<void> setHideKeyboardAfterSend(bool value) async {
+    await _loaded;
+    if (!ref.mounted) return;
+    state = state.copyWith(hideKeyboardAfterSend: value);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_hideKeyboardAfterSendKey, value);
   }
 
   Future<void> setChatSuggestions(bool value) async {

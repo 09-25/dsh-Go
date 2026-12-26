@@ -199,6 +199,7 @@ abstract final class Feel {
 
   static bool _nativeHaptics = false;
   static bool _nativeSounds = false;
+  static bool _flutterHapticsFailed = false;
   static final _fineMotor = ValueNotifier(true);
   static DateTime? _lastDetent;
 
@@ -320,7 +321,11 @@ abstract final class Feel {
   }
 
   static Future<void> set(FeelPrefs value) async {
-    if (!value.haptics) _cancelTimedBeats();
+    if (!value.haptics) {
+      _cancelTimedBeats();
+    } else {
+      _flutterHapticsFailed = false;
+    }
     prefs.value = value;
     if (value.sounds) {
       _restDeferred = false;
@@ -432,6 +437,7 @@ abstract final class Feel {
       unawaited(_channel.invokeMethod<void>('haptic', kind.name).catchError((Object _) {}));
       return;
     }
+    if (_flutterHapticsFailed) return;
     final taps = [
       for (final beat in kind.beats)
         if (beat.swell == 0) beat,
@@ -477,13 +483,24 @@ abstract final class Feel {
   @visibleForTesting
   static set debugTimedBeats(bool value) => _timedBeats = value;
 
-  /// The nearest of Flutter's four.
-  static void _flutterBeat(Beat beat) => unawaited(switch (beat.intensity) {
-    < .42 => HapticFeedback.selectionClick(),
-    < .62 => HapticFeedback.lightImpact(),
-    < .85 => HapticFeedback.mediumImpact(),
-    _ => HapticFeedback.heavyImpact(),
-  });
+  /// The nearest of Flutter's four. Devices without a vibrator (e.g. tablets)
+  /// return a platform error; circuit-break after the first failure so streaming
+  /// replies stop spamming failed vibrator IPCs.
+  static void _flutterBeat(Beat beat) {
+    if (_flutterHapticsFailed) return;
+    final Future<void> call = switch (beat.intensity) {
+      < .42 => HapticFeedback.selectionClick(),
+      < .62 => HapticFeedback.lightImpact(),
+      < .85 => HapticFeedback.mediumImpact(),
+      _ => HapticFeedback.heavyImpact(),
+    };
+    unawaited(
+      call.catchError((Object _) {
+        _flutterHapticsFailed = true;
+        _cancelTimedBeats();
+      }),
+    );
+  }
 
   /// Plays [cue] when sounds are on and the app is in front. The ringer on silent (or the
   /// iPhone's silent switch) keeps it quiet.
@@ -665,6 +682,7 @@ abstract final class Feel {
     _lastDetent = null;
     _nativeHaptics = native;
     _nativeSounds = native;
+    _flutterHapticsFailed = false;
     _probeDone = native;
     _restDeferred = false;
     _launchLoading = native ? Future.value(true) : null;

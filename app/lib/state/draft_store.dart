@@ -104,7 +104,7 @@ class DraftStore extends Notifier<DraftState> {
     }
     state = DraftState(drafts: _latest(next), loaded: state.loaded);
     _write?.cancel();
-    _write = Timer(const Duration(milliseconds: 400), () => unawaited(flush()));
+    _write = Timer(const Duration(milliseconds: 1500), () => unawaited(flush()));
   }
 
   void clear(String key) => save(key, '', const []);

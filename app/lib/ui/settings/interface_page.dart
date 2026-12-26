@@ -146,6 +146,25 @@ class InterfacePage extends ConsumerWidget {
               value: settings.hardwareEnterSends,
               onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setHardwareEnterSends(v)),
             ),
+            SettingsSwitchTile(
+              key: const ValueKey('interface-typing-focus'),
+              title: Localizations.localeOf(context).languageCode == 'zh' ? '输入期专注优化' : 'Typing focus optimization',
+              subtitle: Localizations.localeOf(context).languageCode == 'zh'
+                  ? '拼音打字和选词时暂停桌宠动画并延迟草稿落盘，减少输入卡顿'
+                  : 'Pause pet animation and defer draft writes while typing or composing',
+              value: settings.typingFocusOptimization,
+              onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setTypingFocusOptimization(v)),
+            ),
+            if (!desktop)
+              SettingsSwitchTile(
+                key: const ValueKey('interface-hide-keyboard-after-send'),
+                title: Localizations.localeOf(context).languageCode == 'zh' ? '发送后自动收起键盘' : 'Hide keyboard after send',
+                subtitle: Localizations.localeOf(context).languageCode == 'zh'
+                    ? '消息发出去后自动收起软键盘，浏览回复空间更大'
+                    : 'Automatically dismiss the on-screen keyboard after sending a message',
+                value: settings.hideKeyboardAfterSend,
+                onChanged: (v) => unawaited(ref.read(settingsProvider.notifier).setHideKeyboardAfterSend(v)),
+              ),
           ],
         ),
         if (!desktop || sounds)

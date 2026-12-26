@@ -18,6 +18,7 @@ import '../../desktop/platform.dart';
 import '../../desktop/ui/desktop_paste.dart';
 import '../../feel/feel.dart';
 import '../../l10n/l10n.dart';
+import '../../state/typing_focus.dart';
 import '../common/expand_reveal.dart';
 import '../common/fluid_bits.dart';
 import '../common/smooth_size.dart';
@@ -229,10 +230,26 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   // Keep the editor and its input connection when the footer changes the layout.
   final _fieldKey = GlobalKey();
   late final _draftEmpty = ValueNotifier(widget.controller.text.trim().isEmpty);
+  String _lastDraftText = '';
+  bool _wasComposing = false;
 
   void _draftChanged() {
-    _draftEmpty.value = widget.controller.text.trimLeft().isEmpty;
-    if (!_typing) _syncOpen(fromDraft: true);
+    final value = widget.controller.value;
+    final text = value.text;
+    final empty = text.trimLeft().isEmpty;
+    if (_draftEmpty.value != empty) _draftEmpty.value = empty;
+    final composing = value.composing;
+    final isComposing = composing.isValid && !composing.isCollapsed;
+    final textChanged = text != _lastDraftText;
+    final composingEnded = _wasComposing && !isComposing;
+    _wasComposing = isComposing;
+    if (textChanged || isComposing) {
+      _lastDraftText = text;
+      TypingFocus.pulse(composing: isComposing);
+    }
+    if (!_typing && !isComposing && (textChanged || composingEnded)) {
+      _syncOpen(fromDraft: true);
+    }
   }
 
   // One value for everything that moves when the composer opens: the corners, the text's
@@ -348,7 +365,12 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   }
 
   void _focusChanged() {
-    if (widget.focusNode?.hasFocus ?? false) _keyboardDown = false;
+    final hasFocus = widget.focusNode?.hasFocus ?? false;
+    if (hasFocus) {
+      _keyboardDown = false;
+    } else {
+      TypingFocus.end();
+    }
     _syncOpen();
   }
 
@@ -374,6 +396,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   void _send() {
     if (!widget.connected || !widget.sessionReady || widget.busy) return;
+    TypingFocus.end();
     Feel.moment(Haptic.send, widget.sendSound ? Cue.send : null);
     widget.onSend();
   }
@@ -453,6 +476,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    _lastDraftText = widget.controller.text;
+    final c = widget.controller.value.composing;
+    _wasComposing = c.isValid && !c.isCollapsed;
     widget.controller.addListener(_draftChanged);
     widget.voice?.onMessage = _voiceMessage;
     widget.focusNode?.addListener(_focusChanged);
@@ -464,6 +490,9 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_draftChanged);
       widget.controller.addListener(_draftChanged);
+      _lastDraftText = widget.controller.text;
+      final c = widget.controller.value.composing;
+      _wasComposing = c.isValid && !c.isCollapsed;
       _draftChanged();
     }
     if (oldWidget.sessionReady != widget.sessionReady ||
@@ -504,6 +533,7 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
 
   @override
   void dispose() {
+    TypingFocus.end();
     widget.controller.removeListener(_draftChanged);
     _draftEmpty.dispose();
     widget.focusNode?.removeListener(_focusChanged);
