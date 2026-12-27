@@ -329,7 +329,7 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
         r.read(workspacesProvider).ready;
     final filter = canFilter ? view : null;
     final archived = _archived;
-    final List<SessionSummary> sessions;
+    List<SessionSummary> sessions;
     _listsOut++;
     try {
       const retryDelays = [Duration(milliseconds: 600), Duration(milliseconds: 1200)];
