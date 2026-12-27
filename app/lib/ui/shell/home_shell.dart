@@ -23,6 +23,7 @@ import '../../state/hive_state.dart' show hiveAcrossBridgeProvider;
 import '../../state/quick_panel_state.dart';
 import '../../state/agent_backend_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
+import '../../state/study_focus.dart';
 import '../bots/bot_alerts.dart';
 import '../common/fluid_bits.dart' show FluidFadeIn;
 import '../common/app_sheet.dart';
@@ -60,6 +61,7 @@ import 'adaptive/adaptive_layout.dart';
 import 'adaptive/adaptive_rail.dart';
 import 'adaptive/adaptive_scaffold.dart';
 import 'drawer_drag.dart';
+import 'quick_command_palette.dart';
 import 'quick_panel.dart';
 import 'session_search_page.dart' show showSessionSearch;
 import 'sessions_drawer.dart';
@@ -145,11 +147,40 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   /// 「宠物设置」 from the floating pet's menu (every tap, not deduplicated).
   StreamSubscription<void>? _petSettings;
 
+  void _onStudyFocusDone() {
+    if (!mounted) return;
+    final count = StudyFocus.completedEvents.value;
+    if (count <= 0) return;
+    final zh = Localizations.localeOf(context).languageCode == 'zh';
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(zh ? '本轮专注番茄已完成（累计 $count 个）' : 'Focus session complete ($count total)'),
+        duration: const Duration(seconds: 4),
+      ),
+    );
+  }
+
+  static bool _isImeComposing() {
+    final ctx = FocusManager.instance.primaryFocus?.context;
+    if (ctx == null) return false;
+    final editable = ctx is StatefulElement && ctx.state is EditableTextState
+        ? ctx.state as EditableTextState
+        : ctx.findAncestorStateOfType<EditableTextState>();
+    final composing = editable?.textEditingValue.composing;
+    return composing != null && composing.isValid && !composing.isCollapsed;
+  }
+
+  void _openQuickCommands() {
+    if (!mounted || _isImeComposing()) return;
+    unawaited(showQuickCommandPalette(context));
+  }
+
   @override
   void initState() {
     super.initState();
     appSheetOpenCount.addListener(_syncCoveredSnapshot);
     _syncCoveredSnapshot();
+    StudyFocus.completedEvents.addListener(_onStudyFocusDone);
     _drawer.addListener(() => _drawerOpen.value = _drawer.value > 0);
     _drawer.addListener(_syncCoveredSnapshot);
     _quickPanel.addListener(() => _quickPanelOpen.value = _quickPanel.value > 0);
@@ -162,6 +193,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
   @override
   void dispose() {
     unawaited(_petSettings?.cancel());
+    StudyFocus.completedEvents.removeListener(_onStudyFocusDone);
     appSheetOpenCount.removeListener(_syncCoveredSnapshot);
     _drawer.removeListener(_syncCoveredSnapshot);
     _quickPanel.removeListener(_syncCoveredSnapshot);
@@ -460,7 +492,12 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
         if (mounted) _quickPanel.value = 0;
       });
     }
-    return SnapshotWidget(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): _openQuickCommands,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): _openQuickCommands,
+      },
+      child: SnapshotWidget(
       controller: _coveredSnapshot,
       mode: SnapshotMode.permissive,
       autoresize: true,
@@ -531,6 +568,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
                               onMenu: _onMenu,
                               menuTooltip: AdaptiveChrome.menuTooltipFor(layout),
                               onSearch: _search,
+                              onQuickCommands: _openQuickCommands,
                               onHost: () =>
                                   showHostSheet(context, onManage: () => _openDestination(DrawerDestination.remote)),
                               onWeb: () => _openDestination(DrawerDestination.web),
@@ -594,6 +632,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with TickerProviderStateM
             ),
           ),
         ),
+      ),
       ),
       ),
     );

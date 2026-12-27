@@ -75,6 +75,29 @@ String? turnCostLabel(TurnTrace trace) {
   return formatCost(estimateTraceCost(trace.usage, pricing), pricing.currency);
 }
 
+/// 截至 [upToStartSeq]（含）的会话累计估算花费；仅当至少有 2 轮可计价时返回，
+/// 避免单轮对话重复显示同一个金额。多币种混用时按本轮币种累计。
+String? cumulativeCostLabel(Iterable<TurnTrace> traces, {required int upToStartSeq}) {
+  String? currency;
+  var total = 0.0;
+  var pricedTurns = 0;
+  for (final trace in traces) {
+    if (trace.startSeq > upToStartSeq) break;
+    if (trace.usage.isEmpty) continue;
+    final model = trace.lastModel;
+    final pricing = pricingFor(model.provider, model.model);
+    if (pricing == null) continue;
+    currency ??= pricing.currency;
+    if (pricing.currency != currency) continue;
+    total += estimateTraceCost(trace.usage, pricing);
+    pricedTurns++;
+  }
+  if (currency == null || pricedTurns < 2) return null;
+  final formatted = formatCost(total, currency);
+  final zh = appL10n.localeName.startsWith('zh');
+  return zh ? '累计 $formatted' : 'Total $formatted';
+}
+
 /// 这些回合的出字速度:模型请求的输出 token 合计 ÷ 解码时长合计。
 ///
 /// 与单步详情同一口径(首字到消息落定,[TraceSpan.decoding]);一轮里可能有

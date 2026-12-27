@@ -68,9 +68,6 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
   /// What actually speaks: hers may be 朗读's.
   CompanionVoiceSettings _speaking(CompanionVoiceSettings s) {
     if (widget.shared) return s;
-    if (ref.read(operatingSystemProvider) == 'ohos') {
-      return s.copyWith(source: CompanionVoiceSource.system, follow: false, cloneOn: false);
-    }
     if (!s.follow) return s;
     final shared = ref.read(speechVoiceSettingsProvider);
     return (shared ?? const CompanionVoiceSettings(source: CompanionVoiceSource.deepseek)).copyWith(on: s.on);
@@ -341,13 +338,9 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
     final title = widget.shared ? l10n.speechVoiceTitle : l10n.companionMenuVoice;
     final s = _seen = _watch();
     if (s == null) return AppPage.list(title: title, children: const []);
-    // HarmonyOS plays DeepSeek's stream for 朗读 and its own voice everywhere; the
-    // others have no player there yet, and her room has only the phone's voice
-    // (companionEffectiveVoiceProvider).
     final ohos = ref.watch(operatingSystemProvider) == 'ohos';
-    final room = ohos && !widget.shared;
-    final following = !room && !widget.shared && s.follow;
-    final chosen = room ? CompanionVoiceSource.system : s.source;
+    final following = !widget.shared && s.follow;
+    final chosen = s.source;
     _fill(s);
     if (s.cloneSample.isNotEmpty && _recordingFor != s.cloneSample) unawaited(_describe(s.cloneSample));
     final busy = _preview == '';
@@ -380,7 +373,7 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
         SettingsSection(
           title: l10n.companionVoiceSource,
           children: [
-            if (!widget.shared && !room)
+            if (!widget.shared)
               SettingsTile(
                 key: const ValueKey('voice-source-follow'),
                 title: l10n.speechVoiceFollow,
@@ -393,13 +386,11 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
                 },
               ),
             for (final (source, title, hint) in [
-              if (!room) (CompanionVoiceSource.deepseek, l10n.speechVoiceDeepseek, l10n.speechVoiceDeepseekHint),
+              (CompanionVoiceSource.deepseek, l10n.speechVoiceDeepseek, l10n.speechVoiceDeepseekHint),
               (CompanionVoiceSource.system, l10n.companionVoiceSystem, l10n.companionVoiceSystemHint),
-              if (!ohos) ...[
-                (CompanionVoiceSource.preset, l10n.companionVoicePreset, l10n.companionVoicePresetHint),
-                (CompanionVoiceSource.openai, l10n.companionVoiceOpenai, l10n.companionVoiceOpenaiHint),
-                (CompanionVoiceSource.custom, l10n.companionVoiceCustom, l10n.companionVoiceCustomHint),
-              ],
+              (CompanionVoiceSource.preset, l10n.companionVoicePreset, l10n.companionVoicePresetHint),
+              (CompanionVoiceSource.openai, l10n.companionVoiceOpenai, l10n.companionVoiceOpenaiHint),
+              (CompanionVoiceSource.custom, l10n.companionVoiceCustom, l10n.companionVoiceCustomHint),
             ])
               SettingsTile(
                 title: title,
@@ -536,28 +527,52 @@ class _CompanionVoicePageState extends ConsumerState<CompanionVoicePage> {
         if (!following && chosen == CompanionVoiceSource.openai)
           SettingsSection(
             title: l10n.companionVoiceApi,
-            footer: Text(l10n.companionVoicePrivacy),
+            footer: Text(
+              ohos
+                  ? '${l10n.companionVoicePrivacy}\n鸿蒙端通过原生 24 kHz PCM 播放 WAV 音频流，兼容局域网 Qwen3-TTS（如 http://<电脑IP>:8880/v1）。'
+                  : l10n.companionVoicePrivacy,
+            ),
             children: [
               FormFieldGroup(
                 children: [
                   FormFieldBlock(
                     label: l10n.companionVoiceBase,
                     helper: l10n.companionVoiceBaseHelper,
-                    child: _text(_base, hint: 'https://api.openai.com/v1', url: true),
+                    child: _text(_base, hint: 'http://<电脑IP>:8880/v1', url: true),
                   ),
                   FormFieldBlock(
                     label: 'API Key',
                     helper: l10n.companionVoiceKeyHelper,
-                    child: _text(_key, hint: 'sk-…', secret: true),
+                    child: _text(_key, hint: 'sk-… (局域网可留空)', secret: true),
                   ),
                   FormFieldBlock(
                     label: l10n.companionVoiceModel,
-                    child: _text(_model, hint: 'gpt-4o-mini-tts'),
+                    child: _text(_model, hint: 'qwen3-tts'),
                   ),
                   FormFieldBlock(
                     label: l10n.companionVoiceVoice,
                     helper: l10n.companionVoiceVoiceHelper,
-                    child: _text(_voice, hint: 'alloy'),
+                    below: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final v in const ['Serena', 'Vivian', 'Uncle_Fu', 'Dylan', 'Ryan'])
+                          ChoiceChip(
+                            label: Text(v),
+                            selected: _voice.text.trim() == v,
+                            onSelected: (_) {
+                              setState(() {
+                                _voice.text = v;
+                                if (_model.text.trim().isEmpty || _model.text.trim() == 'gpt-4o-mini-tts') {
+                                  _model.text = 'qwen3-tts';
+                                }
+                              });
+                              _edited();
+                            },
+                          ),
+                      ],
+                    ),
+                    child: _text(_voice, hint: 'Serena'),
                   ),
                 ],
               ),

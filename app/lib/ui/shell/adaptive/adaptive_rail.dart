@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/connection_state.dart' show hostNameProvider;
 import '../../../state/hosts_state.dart' show activeHostProvider;
+import '../../../state/study_focus.dart';
 import '../../chat/chat_header.dart';
 import '../../common/status_dot.dart';
 import '../../remote/host_status.dart';
@@ -36,6 +37,7 @@ class AdaptiveRail extends ConsumerWidget {
     required this.onMenu,
     required this.menuTooltip,
     required this.onSearch,
+    this.onQuickCommands,
     required this.onHost,
     required this.onWeb,
     required this.onSettings,
@@ -44,6 +46,7 @@ class AdaptiveRail extends ConsumerWidget {
   final VoidCallback onMenu;
   final String menuTooltip;
   final VoidCallback onSearch;
+  final VoidCallback? onQuickCommands;
   final VoidCallback onHost;
   final VoidCallback onWeb;
   final VoidCallback onSettings;
@@ -93,6 +96,24 @@ class AdaptiveRail extends ConsumerWidget {
                     tooltip: l10n.shellSearchChats,
                     onPressed: onSearch,
                   ),
+                  if (onQuickCommands != null) ...[
+                    gap,
+                    ValueListenableBuilder<StudyFocusState>(
+                      valueListenable: StudyFocus.state,
+                      builder: (context, focus, _) {
+                        final zh = Localizations.localeOf(context).languageCode == 'zh';
+                        return GlassIconButton(
+                          key: const ValueKey('rail-quick-commands'),
+                          icon: AppIcons.noConfirm,
+                          tooltip: focus.active
+                              ? (zh ? '专注中 ${focus.formatted} · 快捷命令 (Ctrl+K)' : 'Focus ${focus.formatted} · Quick commands (Ctrl+K)')
+                              : (zh ? '快捷命令 / 专注 / 记忆 (Ctrl+K)' : 'Quick commands / Focus / Memory (Ctrl+K)'),
+                          onPressed: onQuickCommands,
+                          badge: focus.active ? const StatusDot(tone: StatusTone.busy, size: 7) : null,
+                        );
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),

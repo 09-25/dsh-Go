@@ -288,11 +288,31 @@ class _AgentChatScreenState extends ConsumerState<AgentChatScreen> with WidgetsB
 
   /// A suggestion goes into the composer, as on DSH's new chat.
   void _suggest(String prompt) {
+    final previous = _input.value;
     _input.value = TextEditingValue(
       text: prompt,
       selection: TextSelection.collapsed(offset: prompt.length),
     );
     _focus.requestFocus();
+    if (previous.text.trim().isNotEmpty && previous.text != prompt) {
+      final zh = Localizations.localeOf(context).languageCode == 'zh';
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(zh ? '已用建议替换当前草稿' : 'Draft replaced with suggestion'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: zh ? '撤销' : 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _input.value = previous;
+              _focus.requestFocus();
+            },
+          ),
+        ),
+      );
+    }
   }
 
   @override

@@ -16,7 +16,14 @@ import '../usage_sheet.dart' show formatTokens;
 ///
 /// 放不下时依次省掉 tokens、速度、步数、花费,时长总在。点开本轮轨迹。
 class TurnFootnote extends StatelessWidget {
-  const TurnFootnote({super.key, required this.trace, this.onTap, this.notes, this.showTokens = true});
+  const TurnFootnote({
+    super.key,
+    required this.trace,
+    this.onTap,
+    this.notes,
+    this.showTokens = true,
+    this.cumulativeCost,
+  });
 
   final TurnTrace trace;
   final VoidCallback? onTap;
@@ -27,8 +34,11 @@ class TurnFootnote extends StatelessWidget {
   /// Whether to show token count and speed segments (`ui.json` `hide: ["tokenCount"]`).
   final bool showTokens;
 
+  /// Optional cumulative session cost label (`累计 约 ¥0.12`) for multi-turn chats.
+  final String? cumulativeCost;
+
   /// 从全到简的几种写法(第一种放得下就用它)。
-  static List<String> variants(TurnTrace trace, {String? note, bool showTokens = true}) {
+  static List<String> variants(TurnTrace trace, {String? note, bool showTokens = true, String? cumulativeCost}) {
     final duration = trace.duration;
     final time = duration == null ? appL10n.commonInProgress : formatSpan(duration);
     final steps = trace.steps > 0 ? appL10n.chatTurnSteps(trace.steps) : null;
@@ -37,8 +47,11 @@ class TurnFootnote extends StatelessWidget {
     final speed = showTokens ? turnSpeedLabel(trace) : null;
     String join(List<String?> parts) => parts.whereType<String>().join(' · ');
     return [
+      if (note != null && cumulativeCost != null) join([time, steps, cost, cumulativeCost, tokens, speed, note]),
       if (note != null) join([time, steps, cost, tokens, speed, note]),
+      if (cumulativeCost != null) join([time, steps, cost, cumulativeCost, tokens, speed]),
       join([time, steps, cost, tokens, speed]),
+      if (cumulativeCost != null) join([time, steps, cost, cumulativeCost]),
       if (speed != null) join([time, steps, cost, speed]),
       join([time, steps, cost]),
       join([time, cost]),
@@ -55,7 +68,7 @@ class TurnFootnote extends StatelessWidget {
       theme.textTheme.labelSmall!.copyWith(fontSize: 12, color: dsh.textTertiary, height: 1.3),
     );
     final notes = this.notes;
-    final options = variants(trace, note: notes?.text, showTokens: showTokens);
+    final options = variants(trace, note: notes?.text, showTokens: showTokens, cumulativeCost: cumulativeCost);
     return Semantics(
       button: onTap != null,
       label: l10n.chatTurnFootnoteSemantics(options.first),

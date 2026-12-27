@@ -13,6 +13,8 @@ import 'dart:io' show Platform;
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
+
 import '../diagnostics/diagnostics_channel.dart';
 import '../companion/companion_voice.dart';
 import '../companion/companion_voice_source.dart';
@@ -671,7 +673,9 @@ SpeechOut speechOutFor(
     }
     return DeepSeekOut(deepseek, audio, voice: settings.deepseekVoice, call: call, levels: levels, gap: gap);
   }
-  if (Platform.operatingSystem == 'ohos' && settings.source != CompanionVoiceSource.system) return _OhosUnavailableOut();
+  if (Platform.operatingSystem == 'ohos' && settings.source != CompanionVoiceSource.system) {
+    return _OhosHttpWavOut(settings, audio, call: call, levels: levels);
+  }
   speaker.settings = settings;
   if (Platform.operatingSystem == 'ohos') {
     final out = _OhosSystemOut(speaker, onPlaying: call ? (on) => unawaited(audio.playing(on)) : null);

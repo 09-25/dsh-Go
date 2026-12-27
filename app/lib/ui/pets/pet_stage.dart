@@ -32,6 +32,7 @@ import '../../pets/pet_state.dart';
 import '../../state/chat_state.dart';
 import '../../state/hosts_state.dart';
 import '../../state/sessions_state.dart';
+import '../../state/study_focus.dart';
 import '../../state/typing_focus.dart';
 import '../../state/ui_mode_state.dart';
 import '../chat/run_info.dart';
@@ -1129,23 +1130,26 @@ class PetLayerState extends ConsumerState<PetLayer> with TickerProviderStateMixi
                   child: SizedBox.fromSize(
                     key: const ValueKey('pet-body'),
                     size: canvas,
-                    child: ValueListenableBuilder<bool>(
-                      valueListenable: TypingFocus.active,
-                      builder: (context, typingPaused, _) => PetSprite(
-                        pack: pack,
-                        anim: anim,
-                        scale: s,
-                        flip: flip,
-                        paused: pauseSprite || typingPaused,
-                        minFrameMs: spriteMinFrameMs,
-                        onShown: () {
-                          if (_ready) return;
-                          // Shown during a frame: ready right after it.
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (mounted && !_ready) setState(() => _ready = true);
-                          });
-                        },
-                      ),
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([TypingFocus.active, StudyFocus.petMuted]),
+                      builder: (context, _) {
+                        final focusPaused = TypingFocus.active.value || StudyFocus.petMuted.value;
+                        return PetSprite(
+                          pack: pack,
+                          anim: anim,
+                          scale: s,
+                          flip: flip,
+                          paused: pauseSprite || focusPaused,
+                          minFrameMs: spriteMinFrameMs,
+                          onShown: () {
+                            if (_ready) return;
+                            // Shown during a frame: ready right after it.
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && !_ready) setState(() => _ready = true);
+                            });
+                          },
+                        );
+                      },
                     ),
                   ),
                 ),

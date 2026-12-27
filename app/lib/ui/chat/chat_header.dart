@@ -16,6 +16,7 @@ import '../../l10n/l10n.dart';
 import '../../state/agents_state.dart' show headerAgentsProvider;
 import '../../state/header_schedule_state.dart';
 import '../../state/sessions_state.dart' show currentSessionProvider;
+import '../../state/study_focus.dart';
 import '../agents/header_agents.dart';
 import '../hive/hive_key.dart';
 import '../common/fluid_bits.dart';
@@ -25,6 +26,7 @@ import '../common/status_dot.dart';
 import '../common/text_scramble.dart';
 import '../shell/adaptive/adaptive_scaffold.dart' show AdaptiveChrome;
 import '../shell/adaptive/detail_panel_keys.dart';
+import '../shell/quick_command_palette.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
 import '../plugins/native/native_header_actions.dart';
@@ -369,6 +371,65 @@ class _ChatHeaderState extends ConsumerState<ChatHeader> {
                     children: [
                       // 蜂巢, always here once there is one: the way back to everybody from any conversation.
                       HeaderHiveKey(style: headerButtonStyle, gap: HeaderTrailingSlot.gap),
+                      ValueListenableBuilder<StudyFocusState>(
+                        valueListenable: StudyFocus.state,
+                        builder: (context, focus, _) {
+                          final showIdleKey = !isDesktop && (chrome?.showsMenuKey ?? true);
+                          if (!focus.active && !showIdleKey) return const SizedBox.shrink();
+                          final zh = Localizations.localeOf(context).languageCode == 'zh';
+                          return Padding(
+                            padding: const EdgeInsets.only(left: HeaderTrailingSlot.gap),
+                            child: focus.active
+                                ? SizedBox(
+                                    key: const ValueKey('chat-study-focus-pill'),
+                                    height: 44,
+                                    child: GlassSurface(
+                                      tier: GlassTier.chrome,
+                                      style: headerButtonStyle,
+                                      stadium: true,
+                                      grouped: true,
+                                      onTap: () => showQuickCommandPalette(context),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(AppIcons.queued, size: 16, color: colors.primary),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              focus.formatted,
+                                              style: AppType.tabular(
+                                                theme.textTheme.labelMedium!.copyWith(
+                                                  fontWeight: FontWeight.w600,
+                                                  color: colors.primary,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : SizedBox.square(
+                                    key: const ValueKey('chat-quick-commands'),
+                                    dimension: 44,
+                                    child: GlassSurface(
+                                      tier: GlassTier.chrome,
+                                      style: headerButtonStyle,
+                                      circle: true,
+                                      grouped: true,
+                                      onTap: () => showQuickCommandPalette(context),
+                                      child: Tooltip(
+                                        message: zh ? '快捷命令 / 专注 / 记忆 (Ctrl+K)' : 'Quick commands (Ctrl+K)',
+                                        child: Center(
+                                          child: Icon(AppIcons.noConfirm, size: 20, color: colors.onSurface),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                          );
+                        },
+                      ),
                       NativeHeaderActions(
                         sessionId: widget.sessionId ?? (widget.dshSession ? ref.watch(currentSessionProvider) : null),
                         backend: widget.backend,

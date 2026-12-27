@@ -20,9 +20,12 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
   String? _systemPreviewId;
   final _events = StreamController<CompanionVoiceEvent>.broadcast();
   CompanionVoiceSettings _settings = const CompanionVoiceSettings();
-  _OhosDeepSeekOut? _preview;
+  _OhosPcmOwner? _preview;
   StreamSubscription<SpeechOutEvent>? _sub;
   Completer<String?>? _result;
+  final Queue<(String, String)> _httpQueue = Queue<(String, String)>();
+  _OhosHttpWavOut? _httpActive;
+  StreamSubscription<SpeechOutEvent>? _httpSub;
   bool _disposed = false;
   int _previews = 0;
 
@@ -43,22 +46,68 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
     settings = next;
     if (_disposed) return false;
     if (!next.usesDeepSeekSpeech && next.source == CompanionVoiceSource.system) return _phone.ready(next);
-    return next.usesDeepSeekSpeech;
+    return next.usesDeepSeekSpeech || next.configured;
   }
   @override
   Future<bool> warmPhone() async => !_disposed && await _phone.warmPhone();
 
-  // This provider is used for non-DeepSeek SpeakerOut and for settings
-  // previews. DeepSeek read-aloud itself selects _OhosDeepSeekOut directly.
+  // This provider is used for Companion room speech and for settings previews.
+  // DeepSeek and HTTP WAV read-aloud select _OhosDeepSeekOut / _OhosHttpWavOut directly.
   @override
   void speak(String id, String text, {bool flush = false}) {
     if (flush) stop();
-    if (!_disposed && !_settings.usesDeepSeekSpeech && _settings.source == CompanionVoiceSource.system) {
+    if (_disposed) return;
+    if (!_settings.usesDeepSeekSpeech && _settings.source == CompanionVoiceSource.system) {
       _phone.speak(id, text, flush: flush);
+      return;
+    }
+    if (!_settings.usesDeepSeekSpeech) {
+      if (!_settings.configured) {
+        lastError = 'not-set-up';
+        if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
+        return;
+      }
+      _httpQueue.add((id, text));
+      if (_httpActive == null) _pumpHttpQueue();
       return;
     }
     lastError = 'unsupported voice format';
     if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
+  }
+
+  void _pumpHttpQueue() {
+    if (_disposed || _httpActive != null || _httpQueue.isEmpty) return;
+    final (id, text) = _httpQueue.removeFirst();
+    final out = _httpActive = _OhosHttpWavOut(_settings, _audio);
+    lastError = null;
+    _httpSub = out.events.listen((event) {
+      if (!identical(_httpActive, out)) return;
+      switch (event) {
+        case SpeechOutStarted():
+          if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.start, id));
+        case SpeechOutFailed(:final error):
+          lastError = error is CompanionVoiceError ? error.reason : '$error';
+          _httpActive = null;
+          unawaited(_httpSub?.cancel());
+          _httpSub = null;
+          if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.error, id));
+          _pumpHttpQueue();
+        case SpeechOutDone():
+          _httpActive = null;
+          unawaited(_httpSub?.cancel());
+          _httpSub = null;
+          if (!_events.isClosed) {
+            _events.add(CompanionVoiceEvent(
+              out._completed ? CompanionVoiceEventType.done : CompanionVoiceEventType.stopped,
+              id,
+            ));
+          }
+          _pumpHttpQueue();
+        case SpeechOutLevel():
+          break;
+      }
+    });
+    out..add(text)..finish();
   }
 
   @override
@@ -67,11 +116,13 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
     settings = next;
     if (_disposed) return Future.value('audio output closed');
     if (!next.usesDeepSeekSpeech && next.source == CompanionVoiceSource.system) return _previewPhone(next, text);
-    if (!next.usesDeepSeekSpeech) return Future.value('unsupported voice format');
-    if (text.trim().isEmpty) return Future.value('deepseek rejected');
+    if (!next.usesDeepSeekSpeech && !next.configured) return Future.value('not-set-up');
+    if (text.trim().isEmpty) return Future.value(next.usesDeepSeekSpeech ? 'deepseek rejected' : 'empty reply');
     final result = _result = Completer<String?>();
     final id = 'preview-${++_previews}';
-    final out = _preview = _OhosDeepSeekOut(_resolve, _audio, voice: next.deepseekVoice);
+    final _OhosPcmOwner out = _preview = next.usesDeepSeekSpeech
+        ? _OhosDeepSeekOut(_resolve, _audio, voice: next.deepseekVoice)
+        : _OhosHttpWavOut(next, _audio);
     lastError = null;
     _sub = out.events.listen((event) {
       if (!identical(_preview, out)) return;
@@ -79,7 +130,11 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
         case SpeechOutStarted():
           if (!_events.isClosed) _events.add(CompanionVoiceEvent(CompanionVoiceEventType.start, id));
         case SpeechOutFailed(:final error):
-          final reason = error is DeepSeekSpeechError ? 'deepseek ${error.failure.name}' : 'audio output failed';
+          final reason = switch (error) {
+            DeepSeekSpeechError() => 'deepseek ${error.failure.name}',
+            CompanionVoiceError() => error.reason,
+            _ => 'audio output failed',
+          };
           lastError = reason;
           _complete(out, reason, CompanionVoiceEvent(CompanionVoiceEventType.error, id));
         case SpeechOutDone():
@@ -135,7 +190,7 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
     _systemCall = call;
   }
 
-  void _complete(_OhosDeepSeekOut out, String? reason, CompanionVoiceEvent event) {
+  void _complete(_OhosPcmOwner out, String? reason, CompanionVoiceEvent event) {
     if (!identical(_preview, out)) return;
     _preview = null;
     final result = _result;
@@ -154,6 +209,12 @@ class OhosSpeechSpeaker implements CompanionSpeaker {
     systemOut?._retire();
     _systemPreviewId = null;
     _phone.stop();
+    _httpQueue.clear();
+    final httpActive = _httpActive;
+    _httpActive = null;
+    unawaited(_httpSub?.cancel());
+    _httpSub = null;
+    httpActive?.stop();
     final out = _preview;
     _preview = null;
     final result = _result;

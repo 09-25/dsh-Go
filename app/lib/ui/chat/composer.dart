@@ -648,8 +648,6 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 (showStop && widget.stopping) ||
                 phase == VoicePhase.transcribing ||
                 phase == VoicePhase.starting;
-            // Keep the same recognizer until release, even after partial text arrives.
-            final holdTarget = voice?.holding == true || (_draftEmpty.value && micAvailable && !keyBusy);
 
             final leadingKey = leading == null
                 ? null
@@ -673,8 +671,10 @@ class _ComposerState extends State<Composer> with SingleTickerProviderStateMixin
                 canRequestFocus: false,
                 skipTraversal: true,
                 onKeyEvent: fullscreen ? null : widget.onKeyEvent,
+                // Keep long-press on the TextField free for system paste (#4493/#3937);
+                // hold-to-talk stays bound to the right-side microphone button below.
                 child: VoicePressTarget(
-                  onStart: holdTarget && !fullscreen ? () => _startVoice(hold: true) : null,
+                  onStart: null,
                   onEnd: (interrupted) => voice?.releaseHold(interrupted: interrupted),
                   child: TextField(
                     groupId: widget.groupId,

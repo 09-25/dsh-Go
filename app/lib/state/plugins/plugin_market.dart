@@ -574,23 +574,119 @@ bool _notPublished(Object? error) => error is MarketFetchException && error.stat
 /// The last official catalog that read well, kept between sessions.
 typedef _OfficialCopy = ({String index, String? indexTag, String sidecar, String? sidecarTag, DateTime at});
 
-Future<_OfficialCopy?> _readOfficialCopy() async {
+int _officialWriteSeq = 0;
+Future<void> _officialWriteQueue = Future<void>.value();
+
+Future<Directory?> _officialMarketDir() async {
   try {
-    final json =
-        jsonDecode((await SharedPreferences.getInstance()).getString(_officialCopyKey)!) as Map<String, Object?>;
-    return (
+    final support = await getApplicationSupportDirectory();
+    return Directory('${support.path}/market');
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<_OfficialCopy?> _readOfficialCopy() async {
+  // Prefer file-backed storage under <appSupport>/market/ so ~1 MiB of catalog
+  // JSON does not bloat SharedPreferences writes on every setting/draft save.
+  try {
+    final dir = await _officialMarketDir();
+    if (dir != null) {
+      final metaFile = File('${dir.path}/official.meta.json');
+      final indexFile = File('${dir.path}/official.index.json');
+      final sidecarFile = File('${dir.path}/official.sidecar.json');
+      if (await metaFile.exists() && await indexFile.exists() && await sidecarFile.exists()) {
+        final meta = jsonDecode(await metaFile.readAsString()) as Map<String, Object?>;
+        final at = DateTime.parse(meta['at']! as String);
+        final index = await indexFile.readAsString();
+        final sidecar = await sidecarFile.readAsString();
+        return (
+          index: index,
+          indexTag: meta['indexTag'] as String?,
+          sidecar: sidecar,
+          sidecarTag: meta['sidecarTag'] as String?,
+          at: at,
+        );
+      }
+    }
+  } catch (_) {
+    // Fall through to one-time SharedPreferences migration.
+  }
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_officialCopyKey);
+    if (raw == null) return null;
+    final json = jsonDecode(raw) as Map<String, Object?>;
+    final copy = (
       index: json['index']! as String,
       indexTag: json['indexTag'] as String?,
       sidecar: json['sidecar']! as String,
       sidecarTag: json['sidecarTag'] as String?,
       at: DateTime.parse(json['at']! as String),
     );
+    // Migrate out of SharedPreferences on read and reclaim space immediately.
+    unawaited(_writeOfficialCopy(copy));
+    return copy;
   } catch (_) {
     return null; // none yet, or unreadable: as if none
   }
 }
 
-Future<void> _writeOfficialCopy(_OfficialCopy copy) async {
+Future<void> _writeOfficialCopy(_OfficialCopy copy) {
+  final current = _officialWriteQueue.then((_) => _writeOfficialCopySerialized(copy));
+  _officialWriteQueue = current.catchError((Object _) {});
+  return current;
+}
+
+Future<void> _writeOfficialCopySerialized(_OfficialCopy copy) async {
+  final dir = await _officialMarketDir();
+  if (dir != null) {
+    File? indexTmp;
+    File? sidecarTmp;
+    File? metaTmp;
+    try {
+      await dir.create(recursive: true);
+      final seq = ++_officialWriteSeq;
+      final indexTarget = File('${dir.path}/official.index.json');
+      indexTmp = File('${indexTarget.path}.tmp.$seq');
+      await indexTmp.writeAsString(copy.index);
+      await indexTmp.rename(indexTarget.path);
+      indexTmp = null;
+
+      final sidecarTarget = File('${dir.path}/official.sidecar.json');
+      sidecarTmp = File('${sidecarTarget.path}.tmp.$seq');
+      await sidecarTmp.writeAsString(copy.sidecar);
+      await sidecarTmp.rename(sidecarTarget.path);
+      sidecarTmp = null;
+
+      final metaTarget = File('${dir.path}/official.meta.json');
+      metaTmp = File('${metaTarget.path}.tmp.$seq');
+      await metaTmp.writeAsString(
+        jsonEncode({
+          'indexTag': copy.indexTag,
+          'sidecarTag': copy.sidecarTag,
+          'at': copy.at.toUtc().toIso8601String(),
+        }),
+      );
+      await metaTmp.rename(metaTarget.path);
+      metaTmp = null;
+
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.containsKey(_officialCopyKey)) {
+          await prefs.remove(_officialCopyKey);
+        }
+      } catch (_) {}
+      return;
+    } catch (_) {
+      for (final tmp in [?indexTmp, ?sidecarTmp, ?metaTmp]) {
+        try {
+          if (await tmp.exists()) await tmp.delete();
+        } catch (_) {}
+      }
+    }
+  }
+  // Fallback when path_provider is unavailable (e.g. unit tests without platform channels).
   try {
     await (await SharedPreferences.getInstance()).setString(
       _officialCopyKey,

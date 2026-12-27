@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -293,6 +294,22 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     return _buildRead = _load(r, conn.client, seq, identity);
   }
 
+  static bool _isTransientListError(Object error) {
+    if (error is TimeoutException || error is SocketException) return true;
+    if (error is DshHttpException) {
+      return error.statusCode == 408 || error.statusCode == 429 || error.statusCode >= 500;
+    }
+    if (error is DshRemoteException) {
+      final code = error.code.toUpperCase();
+      if (code.contains('UNAUTHORIZED') || code.contains('FORBIDDEN') || code.contains('NOT_FOUND') ||
+          code.contains('METHOD_NOT_ALLOWED') || code.contains('INVALID')) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  }
+
   Future<List<SessionSummary>> _load(
     Ref r,
     DshClient client,
@@ -315,7 +332,26 @@ class SessionsController extends AsyncNotifier<List<SessionSummary>> {
     final List<SessionSummary> sessions;
     _listsOut++;
     try {
-      sessions = filter == null ? await client.listSessions() : await client.listSessionsFor(filter);
+      const retryDelays = [Duration(milliseconds: 600), Duration(milliseconds: 1200)];
+      var attempt = 0;
+      while (true) {
+        try {
+          sessions = filter == null ? await client.listSessions() : await client.listSessionsFor(filter);
+          break;
+        } catch (error) {
+          final canRetry =
+              attempt < retryDelays.length &&
+              _isTransientListError(error) &&
+              r.mounted &&
+              seq == _loadSeq &&
+              (generation == null || identical(client.mux.generation, generation));
+          if (!canRetry) rethrow;
+          await Future<void>.delayed(retryDelays[attempt++]);
+          if (!r.mounted || seq != _loadSeq || (generation != null && !identical(client.mux.generation, generation))) {
+            return _visible();
+          }
+        }
+      }
     } finally {
       if (r.mounted) _listsOut--;
     }

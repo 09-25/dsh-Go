@@ -12,7 +12,7 @@
 
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -184,9 +184,27 @@ class FeelPrefs {
 abstract final class Feel {
   static const _channel = MethodChannel('dsh/feel');
   static const _hapticsKey = 'feel.haptics';
+  static const _hapticsExplicitKey = 'feel.haptics.explicit';
   static const _streamKey = 'feel.stream_haptics';
   static const _soundsKey = 'feel.sounds';
   static const _launchKey = 'feel.launch_sound';
+
+  /// HarmonyOS tablets (e.g. MatePad) typically have no vibrator hardware, and
+  /// oh-flutter logs `HapticFeedback.vibrate error: 14600101` natively without
+  /// rejecting the Dart Future. Default haptics off on wide OHOS screens unless
+  /// the user explicitly enables them in Settings.
+  static bool _isOhosTablet() {
+    if (Platform.operatingSystem != 'ohos') return false;
+    try {
+      for (final view in WidgetsBinding.instance.platformDispatcher.views) {
+        final dpr = view.devicePixelRatio;
+        if (dpr <= 0) continue;
+        final shortest = min(view.physicalSize.width, view.physicalSize.height) / dpr;
+        if (shortest >= 600.0) return true;
+      }
+    } catch (_) {}
+    return false;
+  }
 
   /// The closest two texture beats come: about eleven a second.
   static const streamGap = Duration(milliseconds: 90);
@@ -278,9 +296,10 @@ abstract final class Feel {
     _probeDone = false;
     try {
       final stored = await SharedPreferences.getInstance();
+      final ohosTabletDefaultOff = _isOhosTablet() && stored.getBool(_hapticsExplicitKey) != true;
       prefs.value = FeelPrefs(
-        haptics: stored.getBool(_hapticsKey) ?? true,
-        streamHaptics: stored.getBool(_streamKey) ?? true,
+        haptics: ohosTabletDefaultOff ? false : (stored.getBool(_hapticsKey) ?? true),
+        streamHaptics: ohosTabletDefaultOff ? false : (stored.getBool(_streamKey) ?? true),
         sounds: stored.getBool(_soundsKey) ?? true,
         launchSound: stored.getBool(_launchKey) ?? true,
       );
@@ -333,6 +352,7 @@ abstract final class Feel {
     }
     final stored = await SharedPreferences.getInstance();
     await Future.wait([
+      stored.setBool(_hapticsExplicitKey, true),
       stored.setBool(_hapticsKey, value.haptics),
       stored.setBool(_streamKey, value.streamHaptics),
       stored.setBool(_soundsKey, value.sounds),

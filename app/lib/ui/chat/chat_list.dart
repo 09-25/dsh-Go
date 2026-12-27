@@ -55,6 +55,7 @@ import 'composer_toast.dart';
 import 'dsh_ui/dsh_ui.dart';
 import 'model_sheet.dart' show shortModelName;
 import 'render/markdown_image.dart';
+import 'run_info.dart' show cumulativeCostLabel;
 import 'trajectory_sheet.dart';
 import 'turn_summary.dart' show forgetToolSummaries;
 import 'widgets/approval_card.dart';
@@ -1366,9 +1367,13 @@ class _ChatListState extends ConsumerState<ChatList> with TickerProviderStateMix
   Widget _footnote(TurnTrace trace) => Consumer(
     builder: (context, ref, _) {
       if (ref.watch(uiHiddenProvider(UiHideItem.turnFooter))) return const SizedBox.shrink();
+      final cumulativeCost = ref.watch(
+        chatProvider(widget.sessionId).select((s) => cumulativeCostLabel(s.turns, upToStartSeq: trace.startSeq)),
+      );
       return TurnFootnote(
         trace: trace,
         showTokens: !ref.watch(uiHiddenProvider(UiHideItem.tokenCount)),
+        cumulativeCost: cumulativeCost,
         notes: ref.watch(nativeTurnNoteProvider((widget.sessionId, trace.turn))),
         onTap: () => showTrajectorySheet(context, sessionId: widget.sessionId, turn: trace.turn),
       );

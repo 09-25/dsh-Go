@@ -1820,11 +1820,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   }
 
   void _onSuggestion(ChatSuggestion suggestion) {
+    final previous = _input.value;
     _input.value = TextEditingValue(
       text: suggestion.prompt,
       selection: TextSelection.collapsed(offset: suggestion.prompt.length),
     );
     _focus.requestFocus();
+    if (previous.text.trim().isNotEmpty && previous.text != suggestion.prompt) {
+      final zh = Localizations.localeOf(context).languageCode == 'zh';
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger?.hideCurrentSnackBar();
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text(zh ? '已用建议替换当前草稿' : 'Draft replaced with suggestion'),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: zh ? '撤销' : 'Undo',
+            onPressed: () {
+              if (!mounted) return;
+              _input.value = previous;
+              _focus.requestFocus();
+            },
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _showModelSheet() {
